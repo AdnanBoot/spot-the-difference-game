@@ -1,69 +1,70 @@
-// The pictures: three original seaside scenes, drawn fresh on canvas every frame
-// from shapes alone — no image files, no network. Each level draws its base scene
-// identically on both panels, then applies its seven differences: a `draw` that
-// takes the panel variant (0 = left, 1 = right) and paints that side's version.
-// Panel-local coordinates: x 0..580, y 0..560.
+// Twin Tides — the three hand-drawn scenes.
+// Every level draws its base picture identically, then applies its 7
+// differences: variant 0 paints the left picture, variant 1 the right one.
+// Panel coordinates are 580 x 560, origin at the panel's top-left corner.
+import { createRandom, range } from "./random.js";
 
-import { createRandom } from './random.js';
-
-function circle(ctx, x, y, r) {
+function circle(ctx, x, y, r, fill) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
   ctx.fill();
 }
 
-function ellipse(ctx, x, y, rx, ry) {
+function ellipse(ctx, x, y, rx, ry, fill) {
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
   ctx.fill();
 }
 
-function poly(ctx, points) {
+function rect(ctx, x, y, w, h, fill) {
+  ctx.fillStyle = fill;
+  ctx.fillRect(x, y, w, h);
+}
+
+function poly(ctx, points, fill) {
   ctx.beginPath();
   ctx.moveTo(points[0][0], points[0][1]);
-  for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i][0], points[i][1]);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
   ctx.closePath();
+  ctx.fillStyle = fill;
   ctx.fill();
 }
 
-function rr(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-  ctx.fill();
+function text(ctx, str, x, y, font, fill, align = "center") {
+  ctx.font = font;
+  ctx.fillStyle = fill;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.fillText(str, x, y);
 }
 
-function cloud(ctx, x, y, s, color) {
-  ctx.fillStyle = color;
-  circle(ctx, x, y, 18 * s);
-  circle(ctx, x + 20 * s, y - 8 * s, 15 * s);
-  circle(ctx, x + 40 * s, y, 17 * s);
-  rr(ctx, x - 18 * s, y, 78 * s, 16 * s, 8 * s);
-}
-
-function bird(ctx, x, y, s) {
-  ctx.strokeStyle = '#2c3e50';
-  ctx.lineWidth = 2.5 * s;
-  ctx.lineCap = 'round';
+function seagull(ctx, x, y, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(x - 10 * s, y);
-  ctx.quadraticCurveTo(x - 4 * s, y - 7 * s, x, y);
-  ctx.quadraticCurveTo(x + 4 * s, y - 7 * s, x + 10 * s, y);
+  ctx.moveTo(x - 14, y);
+  ctx.quadraticCurveTo(x - 6, y - 10, x, y);
+  ctx.quadraticCurveTo(x + 6, y - 10, x + 14, y);
   ctx.stroke();
+}
+
+function cloud(ctx, x, y, scale, color) {
+  ctx.fillStyle = color;
+  ellipse(ctx, x, y, 34 * scale, 18 * scale, color);
+  ellipse(ctx, x - 24 * scale, y + 6 * scale, 22 * scale, 13 * scale, color);
+  ellipse(ctx, x + 26 * scale, y + 6 * scale, 24 * scale, 14 * scale, color);
 }
 
 function star(ctx, x, y, r, color) {
   ctx.fillStyle = color;
   ctx.beginPath();
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i * Math.PI) / 4;
-    const rad = i % 2 === 0 ? r : r * 0.45;
-    const px = x + Math.cos(a) * rad;
-    const py = y + Math.sin(a) * rad;
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + (i * 4 * Math.PI) / 5;
+    const px = x + Math.cos(a) * r;
+    const py = y + Math.sin(a) * r;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
@@ -71,476 +72,454 @@ function star(ctx, x, y, r, color) {
   ctx.fill();
 }
 
-function starfish(ctx, x, y, s, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  for (let i = 0; i < 10; i += 1) {
-    const a = (i * Math.PI) / 5 - Math.PI / 2;
-    const rad = i % 2 === 0 ? 16 * s : 7 * s;
-    const px = x + Math.cos(a) * rad;
-    const py = y + Math.sin(a) * rad;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  ctx.fill();
-  circle(ctx, x, y, 3 * s);
+function starfish(ctx, x, y, r, color) {
+  star(ctx, x, y, r, color);
+  circle(ctx, x, y, r * 0.28, "#ff8fa3");
 }
 
-/* ------------------------------------------------------------------ */
-/* Level 1 — Harbor Morning                                            */
-/* ------------------------------------------------------------------ */
+function fish(ctx, x, y, color, flip) {
+  const dir = flip ? -1 : 1;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir, 1);
+  ellipse(ctx, 0, 0, 26, 14, color);
+  poly(ctx, [[-24, 0], [-38, -12], [-38, 12]], color);
+  circle(ctx, 12, -3, 3, "#10243a");
+  ctx.restore();
+}
 
-function drawHarbor(ctx, v) {
-  // Sky, sun disc (both sides) and sea.
-  const sky = ctx.createLinearGradient(0, 0, 0, 300);
-  sky.addColorStop(0, '#aee3ff');
-  sky.addColorStop(1, '#e8f7ff');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, 580, 300);
-  ctx.fillStyle = '#ffd94d';
-  circle(ctx, 90, 80, 34);
-  ctx.fillStyle = '#2f9be8';
-  ctx.fillRect(0, 300, 580, 170);
-  ctx.fillStyle = '#f7e3b0';
-  ctx.fillRect(0, 470, 580, 90);
-  // Waves.
-  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-  ctx.lineWidth = 3;
-  for (const wy of [330, 370, 410, 445]) {
-    ctx.beginPath();
-    for (let x = 20; x <= 560; x += 20) {
-      const y = wy + Math.sin(x / 46 + wy) * 5;
-      if (x === 20) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  // Two clouds both sides share, plus two birds.
-  cloud(ctx, 380, 70, 1, '#ffffff');
-  cloud(ctx, 470, 130, 0.7, '#ffffff');
-  bird(ctx, 400, 60, 1);
-  bird(ctx, 470, 95, 0.9);
-  // Boat: hull and sail, both sides; the flag is a difference.
-  ctx.fillStyle = '#8a5a2b';
-  poly(ctx, [[250, 380], [370, 380], [350, 410], [270, 410]]);
-  ctx.fillStyle = '#fff7e6';
-  poly(ctx, [[310, 380], [310, 300], [360, 380]]);
-  ctx.fillStyle = '#e2725b';
-  poly(ctx, [[306, 380], [306, 300], [262, 380]]);
-  ctx.fillStyle = '#6b4423';
-  ctx.fillRect(307, 292, 5, 92);
-  // Palm: trunk and leaves, both sides; the coconuts are a difference.
-  ctx.strokeStyle = '#7a4a21';
-  ctx.lineWidth = 12;
-  ctx.lineCap = 'round';
+function coralBranch(ctx, x, y, h, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 10;
+  ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(505, 470);
-  ctx.quadraticCurveTo(495, 380, 510, 320);
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x - 8, y - h * 0.55, x + 2, y - h);
   ctx.stroke();
-  ctx.fillStyle = '#2fae5f';
-  for (const [lx, ly, rx, ry] of [[-58, -8, -14, 26], [-40, -26, 6, 4], [6, -26, 44, 2], [14, -6, 62, 18], [-52, 14, -8, 6], [8, 16, 54, 34]]) {
-    ctx.beginPath();
-    ctx.ellipse(510 + (lx + rx) / 2, 318 + (ly + ry) / 2, Math.abs(rx - lx) / 2 + 8, 9, (ry - ly) / 90, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Sand details both sides share.
-  ctx.fillStyle = '#e8c87a';
-  for (const [sx, sy] of [[60, 520], [180, 540], [330, 530], [430, 545], [520, 520]]) {
-    ellipse(ctx, sx, sy, 9, 4);
-  }
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(x, y - h * 0.4);
+  ctx.quadraticCurveTo(x - 22, y - h * 0.6, x - 30, y - h * 0.85);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, y - h * 0.5);
+  ctx.quadraticCurveTo(x + 22, y - h * 0.7, x + 28, y - h * 0.95);
+  ctx.stroke();
 }
 
-const HARBOR_DIFFS = [
+function seaweedBlade(ctx, x, y, h, lean, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 9;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + lean, y - h * 0.5, x + lean * 1.6, y - h);
+  ctx.stroke();
+}
+
+function bubble(ctx, x, y, r) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(255,255,255,0.85)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.25, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  ctx.fill();
+}
+
+// ---------------------------------------------------------------- level 1
+const harborDiffs = [
   {
-    x: 435, y: 62, r: 30, label: 'a third seagull',
-    draw(ctx, v) { if (v === 0) bird(ctx, 435, 62, 1); },
+    x: 435, y: 62, r: 30, label: "third seagull",
+    draw(ctx, v) { if (v === 0) seagull(ctx, 435, 62, "#2b3a4a"); },
   },
   {
-    x: 90, y: 80, r: 40, label: 'sun rays',
+    x: 90, y: 80, r: 34, label: "sun rays",
     draw(ctx, v) {
       if (v !== 0) return;
-      ctx.strokeStyle = '#f5b301';
+      ctx.strokeStyle = "#f4a900";
       ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 8; i += 1) {
+      ctx.lineCap = "round";
+      for (let i = 0; i < 8; i++) {
         const a = (i * Math.PI) / 4;
         ctx.beginPath();
-        ctx.moveTo(90 + Math.cos(a) * 42, 80 + Math.sin(a) * 42);
-        ctx.lineTo(90 + Math.cos(a) * 54, 80 + Math.sin(a) * 54);
+        ctx.moveTo(90 + Math.cos(a) * 48, 80 + Math.sin(a) * 48);
+        ctx.lineTo(90 + Math.cos(a) * 62, 80 + Math.sin(a) * 62);
         ctx.stroke();
       }
     },
   },
   {
-    x: 316, y: 292, r: 28, label: 'the boat flag colour',
+    x: 316, y: 292, r: 30, label: "boat flag colour",
     draw(ctx, v) {
-      ctx.fillStyle = v === 0 ? '#e63946' : '#2a9d8f';
-      poly(ctx, [[312, 292], [340, 300], [312, 308]]);
-    },
-  },
-  {
-    x: 120, y: 505, r: 30, label: 'a starfish on the sand',
-    draw(ctx, v) { if (v === 0) starfish(ctx, 120, 505, 1, '#ff8fa3'); },
-  },
-  {
-    x: 512, y: 330, r: 30, label: 'a third coconut',
-    draw(ctx, v) {
-      ctx.fillStyle = '#6b4423';
-      circle(ctx, 500, 330, 8);
-      circle(ctx, 520, 332, 8);
-      if (v === 0) circle(ctx, 510, 344, 8);
-    },
-  },
-  {
-    x: 205, y: 495, r: 30, label: 'the bucket colour',
-    draw(ctx, v) {
-      ctx.fillStyle = v === 0 ? '#ffd166' : '#4ade80';
-      rr(ctx, 190, 478, 30, 32, 4);
-      ctx.fillStyle = 'rgba(0,0,0,0.18)';
-      ctx.fillRect(190, 478, 30, 6);
-      ctx.strokeStyle = '#5b4636';
+      ctx.strokeStyle = "#5b3a1e";
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(205, 478, 14, Math.PI, 0);
+      ctx.moveTo(316, 292);
+      ctx.lineTo(316, 252);
+      ctx.stroke();
+      poly(ctx, [[316, 252], [316, 268], [344, 260]], v === 0 ? "#e63946" : "#2a9d8f");
+    },
+  },
+  {
+    x: 120, y: 505, r: 30, label: "starfish",
+    draw(ctx, v) { if (v === 0) starfish(ctx, 120, 505, 22, "#ff6b35"); },
+  },
+  {
+    x: 512, y: 330, r: 30, label: "third coconut",
+    draw(ctx, v) { if (v === 0) circle(ctx, 512, 330, 13, "#6b4226"); },
+  },
+  {
+    x: 205, y: 495, r: 30, label: "bucket colour",
+    draw(ctx, v) {
+      const c = v === 0 ? "#ffd166" : "#43aa8b";
+      poly(ctx, [[190, 478], [220, 478], [215, 512], [195, 512]], c);
+      ctx.strokeStyle = "#5b3a1e";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(205, 478, 15, Math.PI, 0);
       ctx.stroke();
     },
   },
   {
-    x: 300, y: 62, r: 30, label: 'a small cloud',
-    draw(ctx, v) { if (v === 0) cloud(ctx, 268, 62, 0.55, '#ffffff'); },
+    x: 300, y: 62, r: 32, label: "small cloud",
+    draw(ctx, v) { if (v === 0) cloud(ctx, 300, 62, 0.62, "#ffffff"); },
   },
 ];
 
-/* ------------------------------------------------------------------ */
-/* Level 2 — Coral Garden                                              */
-/* ------------------------------------------------------------------ */
-
-function drawCoral(ctx, v) {
-  const water = ctx.createLinearGradient(0, 0, 0, 560);
-  water.addColorStop(0, '#1d7f9e');
-  water.addColorStop(1, '#0b4f6c');
-  ctx.fillStyle = water;
-  ctx.fillRect(0, 0, 580, 560);
-  // Light rays from the surface.
-  ctx.fillStyle = 'rgba(255,255,220,0.10)';
-  for (const [rx, rw] of [[90, 46], [250, 30], [420, 54]]) {
-    poly(ctx, [[rx, 0], [rx + rw, 0], [rx + rw + 60, 560], [rx + 60, 560]]);
-  }
-  ctx.fillStyle = '#e8d29a';
-  ctx.fillRect(0, 480, 580, 80);
-  // Corals both sides share.
-  ctx.fillStyle = '#ff7f9e';
-  for (const [cx, cy, ch] of [[70, 480, 90], [95, 480, 60]]) {
-    rr(ctx, cx - 8, cy - ch, 16, ch, 8);
-  }
-  ctx.fillStyle = '#c084fc';
-  for (const [cx, cy, ch] of [[480, 480, 80], [505, 480, 55]]) {
-    rr(ctx, cx - 8, cy - ch, 16, ch, 8);
-  }
-  ctx.fillStyle = '#fb923c';
-  circle(ctx, 180, 470, 26);
-  circle(ctx, 205, 478, 18);
-  // Seaweed: two blades both sides; the tall third blade is a difference.
-  ctx.fillStyle = '#2fae5f';
-  for (const [sx, sway] of [[330, 0], [352, 8]]) {
-    ctx.beginPath();
-    ctx.moveTo(sx, 480);
-    ctx.quadraticCurveTo(sx + sway, 430, sx + 14, 400);
-    ctx.quadraticCurveTo(sx + 26, 430, sx + 12, 480);
-    ctx.closePath();
-    ctx.fill();
-  }
-  // Rocks.
-  ctx.fillStyle = '#7c6a58';
-  ellipse(ctx, 420, 492, 42, 16);
-  ellipse(ctx, 150, 500, 30, 12);
-  // Three bubbles both sides share, above the pink coral.
-  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-  ctx.lineWidth = 2;
-  for (const [bx, by, br] of [[70, 360, 7], [88, 330, 9], [60, 300, 6]]) {
-    ctx.beginPath();
-    ctx.arc(bx, by, br, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-const CORAL_DIFFS = [
-  {
-    x: 210, y: 150, r: 34, label: 'the fish colour',
-    draw(ctx, v) {
-      ctx.fillStyle = v === 0 ? '#fb923c' : '#a78bfa';
-      ellipse(ctx, 210, 150, 34, 18);
-      poly(ctx, [[242, 150], [262, 136], [262, 164]]);
-      ctx.fillStyle = '#1f2937';
-      circle(ctx, 192, 146, 3);
-    },
-  },
-  {
-    x: 82, y: 268, r: 30, label: 'two extra bubbles',
-    draw(ctx, v) {
-      if (v !== 0) return;
-      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-      ctx.lineWidth = 2;
-      for (const [bx, by, br] of [[82, 268, 8], [100, 240, 6]]) {
-        ctx.beginPath();
-        ctx.arc(bx, by, br, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    },
-  },
-  {
-    x: 420, y: 470, r: 34, label: 'the treasure chest',
-    draw(ctx, v) {
-      ctx.fillStyle = '#6b4423';
-      rr(ctx, 388, 452, 64, 36, 6);
-      ctx.fillStyle = '#d4a017';
-      ctx.fillRect(416, 452, 8, 36);
-      if (v === 0) {
-        ctx.fillStyle = '#ffd94d';
-        circle(ctx, 420, 440, 12);
-        circle(ctx, 404, 446, 8);
-        circle(ctx, 436, 446, 8);
-        ctx.fillStyle = '#8a5a2b';
-        ctx.save();
-        ctx.translate(420, 452);
-        ctx.rotate(-0.5);
-        rr(ctx, -32, -14, 64, 14, 6);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#8a5a2b';
-        rr(ctx, 388, 440, 64, 14, 6);
-      }
-    },
-  },
-  {
-    x: 344, y: 400, r: 34, label: 'the tall seaweed blade',
-    draw(ctx, v) {
-      if (v !== 0) return;
-      ctx.fillStyle = '#2fae5f';
-      ctx.beginPath();
-      ctx.moveTo(344, 480);
-      ctx.quadraticCurveTo(330, 420, 352, 372);
-      ctx.quadraticCurveTo(366, 420, 356, 480);
-      ctx.closePath();
-      ctx.fill();
-    },
-  },
-  {
-    x: 520, y: 430, r: 34, label: 'a sixth octopus arm',
-    draw(ctx, v) {
-      ctx.fillStyle = '#c084fc';
-      circle(ctx, 520, 400, 26);
-      ctx.fillStyle = '#1f2937';
-      circle(ctx, 510, 396, 3);
-      circle(ctx, 530, 396, 3);
-      ctx.strokeStyle = '#c084fc';
-      ctx.lineWidth = 9;
-      ctx.lineCap = 'round';
-      const arms = v === 0 ? 6 : 5;
-      for (let i = 0; i < arms; i += 1) {
-        const a = Math.PI * (0.15 + (i * 0.7) / 5);
-        ctx.beginPath();
-        ctx.moveTo(520 + Math.cos(a) * 18, 412 + Math.sin(a) * 10);
-        ctx.quadraticCurveTo(520 + Math.cos(a) * 34, 440, 520 + Math.cos(a) * 30, 462);
-        ctx.stroke();
-      }
-    },
-  },
-  {
-    x: 285, y: 510, r: 28, label: 'the shell colour',
-    draw(ctx, v) {
-      ctx.fillStyle = v === 0 ? '#ff8fa3' : '#f8fafc';
-      ctx.beginPath();
-      ctx.arc(285, 512, 18, Math.PI, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-      ctx.lineWidth = 2;
-      for (const off of [-9, 0, 9]) {
-        ctx.beginPath();
-        ctx.moveTo(285 + off, 512);
-        ctx.lineTo(285 + off * 0.4, 496);
-        ctx.stroke();
-      }
-    },
-  },
-  {
-    x: 100, y: 500, r: 30, label: 'a crab on the sand',
-    draw(ctx, v) {
-      if (v !== 0) return;
-      ctx.fillStyle = '#ef4444';
-      ellipse(ctx, 100, 500, 20, 13);
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      for (const side of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(100 + side * 16, 498);
-        ctx.lineTo(100 + side * 30, 488);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(100 + side * 16, 504);
-        ctx.lineTo(100 + side * 30, 512);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#1f2937';
-      circle(ctx, 92, 494, 2.5);
-      circle(ctx, 108, 494, 2.5);
-    },
-  },
-];
-
-/* ------------------------------------------------------------------ */
-/* Level 3 — Lighthouse Night                                          */
-/* ------------------------------------------------------------------ */
-
-function drawNight(ctx, v) {
-  const sky = ctx.createLinearGradient(0, 0, 0, 340);
-  sky.addColorStop(0, '#0b1026');
-  sky.addColorStop(1, '#1e2a4a');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, 580, 340);
-  // Moon disc both sides; the crescent bite is a difference.
-  ctx.fillStyle = '#fef9c3';
-  circle(ctx, 470, 80, 32);
-  // Six stars both sides share.
-  for (const [sx, sy] of [[60, 60], [140, 40], [230, 90], [320, 50], [400, 130], [520, 170]]) {
-    star(ctx, sx, sy, 7, '#fef9c3');
-  }
-  // Sea and moonlight path.
-  ctx.fillStyle = '#12263f';
-  ctx.fillRect(0, 340, 580, 140);
-  ctx.fillStyle = 'rgba(254,249,195,0.25)';
-  for (let i = 0; i < 5; i += 1) {
-    ctx.fillRect(440 + i * 4, 350 + i * 24, 60 - i * 8, 6);
-  }
-  ctx.fillStyle = '#e8d29a';
-  ctx.fillRect(0, 480, 580, 80);
-  // Lighthouse tower.
-  ctx.fillStyle = '#f8fafc';
-  poly(ctx, [[120, 480], [140, 240], [180, 240], [200, 480]]);
-  ctx.fillStyle = '#e63946';
-  ctx.fillRect(128, 420, 64, 22);
-  ctx.fillRect(136, 330, 48, 22);
-  ctx.fillStyle = '#1f2937';
-  ctx.fillRect(138, 218, 44, 24);
-  ctx.fillStyle = '#f8fafc';
-  poly(ctx, [[132, 218], [188, 218], [160, 192]]);
-  // Dock planks.
-  ctx.fillStyle = '#7a4a21';
-  ctx.fillRect(300, 470, 220, 14);
-  ctx.fillRect(320, 484, 12, 40);
-  ctx.fillRect(480, 484, 12, 40);
-  // Buoy: body both sides; the lamp colour is a difference.
-  ctx.fillStyle = '#e2725b';
-  poly(ctx, [[60, 420], [92, 420], [84, 448], [68, 448]]);
-  // Waves.
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+function drawHarbor(ctx, v) {
+  const rng = createRandom(101);
+  const sky = ctx.createLinearGradient(0, 0, 0, 300);
+  sky.addColorStop(0, "#8ecae6");
+  sky.addColorStop(1, "#e0f4ff");
+  rect(ctx, 0, 0, 580, 300, sky);
+  circle(ctx, 90, 80, 40, "#ffd166");
+  cloud(ctx, 180, 110, 1.0, "#ffffff");
+  cloud(ctx, 470, 130, 0.9, "#ffffff");
+  cloud(ctx, 60, 200, 0.7, "#f4fbff");
+  seagull(ctx, 380, 48, "#2b3a4a");
+  seagull(ctx, 415, 78, "#2b3a4a");
+  const sea = ctx.createLinearGradient(0, 300, 0, 500);
+  sea.addColorStop(0, "#219ebc");
+  sea.addColorStop(1, "#023e8a");
+  rect(ctx, 0, 300, 580, 200, sea);
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
   ctx.lineWidth = 3;
-  for (const wy of [380, 420, 455]) {
+  for (let i = 0; i < 6; i++) {
+    const wy = 330 + i * 28;
     ctx.beginPath();
-    for (let x = 20; x <= 560; x += 20) {
-      const y = wy + Math.sin(x / 40 + wy) * 4;
-      if (x === 20) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    for (let x = 0; x <= 580; x += 20) {
+      const yy = wy + Math.sin((x + i * 40) / 45) * 5;
+      if (x === 0) ctx.moveTo(x, yy);
+      else ctx.lineTo(x, yy);
     }
     ctx.stroke();
   }
+  rect(ctx, 0, 500, 580, 60, "#e9c46a");
+  for (let i = 0; i < 14; i++) {
+    circle(ctx, range(rng, 10, 570), range(rng, 520, 550), range(rng, 2, 4), "#d9a441");
+  }
+  // sailboat
+  poly(ctx, [[270, 330], [362, 330], [316, 300]], "#8d0801");
+  poly(ctx, [[316, 296], [316, 210], [262, 296]], "#ffffff");
+  poly(ctx, [[322, 296], [322, 226], [366, 296]], "#f4f1de");
+  ctx.strokeStyle = "#5b3a1e";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(316, 210);
+  ctx.lineTo(316, 300);
+  ctx.stroke();
+  // palm tree
+  ctx.strokeStyle = "#6b4226";
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.moveTo(500, 500);
+  ctx.quadraticCurveTo(510, 420, 500, 350);
+  ctx.stroke();
+  ctx.strokeStyle = "#2d6a4f";
+  ctx.lineWidth = 8;
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + (i - 2) * 0.55;
+    ctx.beginPath();
+    ctx.moveTo(500, 350);
+    ctx.quadraticCurveTo(
+      500 + Math.cos(a) * 45, 350 + Math.sin(a) * 45,
+      500 + Math.cos(a) * 78, 350 + Math.sin(a) * 78 + 18,
+    );
+    ctx.stroke();
+  }
+  circle(ctx, 488, 352, 12, "#6b4226");
+  circle(ctx, 512, 356, 12, "#6b4226");
+  // pebbles
+  for (let i = 0; i < 8; i++) {
+    ellipse(ctx, range(rng, 40, 540), range(rng, 530, 552), 6, 4, "#b08954");
+  }
+  for (const d of harborDiffs) d.draw(ctx, v);
 }
 
-const NIGHT_DIFFS = [
+// ---------------------------------------------------------------- level 2
+const coralDiffs = [
   {
-    x: 470, y: 80, r: 38, label: 'the moon phase',
+    x: 210, y: 150, r: 32, label: "fish colour",
+    draw(ctx, v) { fish(ctx, 210, 150, v === 0 ? "#ff7b00" : "#7b2fbe", false); },
+  },
+  {
+    x: 82, y: 268, r: 30, label: "extra bubbles",
     draw(ctx, v) {
       if (v !== 0) return;
-      ctx.fillStyle = '#0b1026';
-      circle(ctx, 486, 70, 28);
+      bubble(ctx, 74, 262, 9);
+      bubble(ctx, 94, 278, 7);
     },
   },
   {
-    x: 190, y: 140, r: 34, label: 'two extra stars',
+    x: 420, y: 470, r: 34, label: "treasure chest",
     draw(ctx, v) {
-      if (v !== 0) return;
-      star(ctx, 180, 140, 7, '#fef9c3');
-      star(ctx, 210, 160, 6, '#fef9c3');
-    },
-  },
-  {
-    x: 160, y: 230, r: 40, label: 'the lighthouse beam',
-    draw(ctx, v) {
-      ctx.fillStyle = 'rgba(254,240,138,0.35)';
-      if (v === 0) poly(ctx, [[138, 228], [30, 190], [30, 262]]);
-      else poly(ctx, [[182, 228], [300, 190], [300, 262]]);
-    },
-  },
-  {
-    x: 160, y: 380, r: 30, label: 'a lit lighthouse window',
-    draw(ctx, v) {
-      ctx.fillStyle = v === 0 ? '#ffd94d' : '#1f2937';
-      rr(ctx, 150, 368, 20, 26, 3);
-      ctx.fillStyle = v === 0 ? '#ffd94d' : '#1f2937';
-      rr(ctx, 150, 292, 20, 26, 3);
-      ctx.fillStyle = '#1f2937';
-      rr(ctx, 150, 446, 20, 26, 3);
-    },
-  },
-  {
-    x: 430, y: 400, r: 34, label: 'a little boat',
-    draw(ctx, v) {
-      if (v !== 0) return;
-      ctx.fillStyle = '#8a5a2b';
-      poly(ctx, [[400, 400], [460, 400], [448, 420], [412, 420]]);
-      ctx.fillStyle = '#e8f7ff';
-      poly(ctx, [[430, 400], [430, 360], [452, 400]]);
-    },
-  },
-  {
-    x: 380, y: 462, r: 28, label: 'a cat on the dock',
-    draw(ctx, v) {
-      if (v !== 0) return;
-      ctx.fillStyle = '#f59e0b';
-      ellipse(ctx, 380, 462, 20, 10);
-      circle(ctx, 398, 452, 9);
-      poly(ctx, [[392, 446], [394, 436], [398, 445]]);
-      poly(ctx, [[402, 445], [406, 436], [407, 446]]);
-      ctx.strokeStyle = '#f59e0b';
+      rect(ctx, 386, 448, 68, 34, "#6b4226");
+      ctx.strokeStyle = "#ffd166";
       ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
+      ctx.strokeRect(416, 448, 10, 34);
+      if (v === 0) {
+        poly(ctx, [[386, 448], [454, 448], [446, 424], [394, 424]], "#8b5a2b");
+        circle(ctx, 404, 436, 6, "#ffd166");
+        circle(ctx, 420, 432, 7, "#ffd166");
+        circle(ctx, 436, 438, 6, "#ffd166");
+        text(ctx, "$", 420, 462, "bold 18px Georgia, serif", "#ffd166");
+      } else {
+        rect(ctx, 386, 438, 68, 12, "#8b5a2b");
+        circle(ctx, 420, 452, 6, "#ffd166");
+      }
+    },
+  },
+  {
+    x: 344, y: 400, r: 30, label: "tall seaweed blade",
+    draw(ctx, v) { if (v === 0) seaweedBlade(ctx, 344, 500, 150, 26, "#40916c"); },
+  },
+  {
+    x: 520, y: 430, r: 34, label: "octopus arms",
+    draw(ctx, v) {
+      const arms = v === 0 ? 6 : 5;
+      ctx.strokeStyle = "#b5179e";
+      ctx.lineWidth = 8;
+      ctx.lineCap = "round";
+      for (let i = 0; i < arms; i++) {
+        const a = Math.PI * (0.15 + (i * 0.7) / Math.max(arms - 1, 1));
+        ctx.beginPath();
+        ctx.moveTo(520, 430);
+        ctx.quadraticCurveTo(
+          520 + Math.cos(a) * 26, 430 + Math.sin(a) * 26,
+          520 + Math.cos(a) * 44, 430 + Math.sin(a) * 44 + 8,
+        );
+        ctx.stroke();
+      }
+      ellipse(ctx, 520, 408, 24, 28, "#c77dff");
+      circle(ctx, 512, 402, 3, "#10243a");
+      circle(ctx, 528, 402, 3, "#10243a");
+    },
+  },
+  {
+    x: 285, y: 510, r: 30, label: "shell colour",
+    draw(ctx, v) {
       ctx.beginPath();
-      ctx.moveTo(362, 462);
-      ctx.quadraticCurveTo(348, 458, 352, 444);
+      ctx.arc(285, 510, 20, Math.PI, 0);
+      ctx.fillStyle = v === 0 ? "#ff8fa3" : "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = "#e07a9a";
+      ctx.lineWidth = 2;
       ctx.stroke();
     },
   },
   {
-    x: 76, y: 404, r: 28, label: 'the buoy lamp colour',
+    x: 100, y: 500, r: 30, label: "red crab",
     draw(ctx, v) {
-      ctx.fillStyle = v === 0 ? '#ef4444' : '#22c55e';
-      circle(ctx, 76, 404, 9);
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      circle(ctx, 76, 404, 3);
+      if (v !== 0) return;
+      ellipse(ctx, 100, 500, 22, 14, "#e63946");
+      circle(ctx, 84, 488, 4, "#10243a");
+      circle(ctx, 112, 488, 4, "#10243a");
+      ctx.strokeStyle = "#e63946";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(80, 506);
+      ctx.lineTo(66, 514);
+      ctx.moveTo(120, 506);
+      ctx.lineTo(134, 514);
+      ctx.stroke();
     },
   },
 ];
 
-/* ------------------------------------------------------------------ */
+function drawCoral(ctx, v) {
+  const rng = createRandom(202);
+  const water = ctx.createLinearGradient(0, 0, 0, 560);
+  water.addColorStop(0, "#48cae4");
+  water.addColorStop(0.6, "#0096c7");
+  water.addColorStop(1, "#023e8a");
+  rect(ctx, 0, 0, 580, 560, water);
+  ctx.fillStyle = "rgba(255,255,220,0.14)";
+  for (let i = 0; i < 3; i++) {
+    const x = 120 + i * 160;
+    poly(ctx, [[x, 0], [x + 60, 0], [x + 150, 560], [x + 60, 560]], "rgba(255,255,220,0.14)");
+  }
+  rect(ctx, 0, 500, 580, 60, "#e9c46a");
+  for (let i = 0; i < 12; i++) {
+    circle(ctx, range(rng, 10, 570), range(rng, 515, 550), range(rng, 2, 4), "#d9a441");
+  }
+  coralBranch(ctx, 60, 500, 110, "#ff70a6");
+  coralBranch(ctx, 150, 500, 80, "#b5179e");
+  coralBranch(ctx, 470, 500, 95, "#ff70a6");
+  coralBranch(ctx, 540, 500, 70, "#7b2fbe");
+  seaweedBlade(ctx, 300, 500, 120, -20, "#2d6a4f");
+  seaweedBlade(ctx, 330, 500, 96, 18, "#40916c");
+  seaweedBlade(ctx, 30, 500, 130, 14, "#2d6a4f");
+  ellipse(ctx, 240, 520, 26, 14, "#8d99ae");
+  ellipse(ctx, 180, 530, 20, 11, "#6c757d");
+  ellipse(ctx, 500, 528, 22, 12, "#8d99ae");
+  fish(ctx, 320, 110, "#ffd166", true);
+  fish(ctx, 430, 200, "#06d6a0", false);
+  fish(ctx, 150, 320, "#ffd166", false);
+  bubble(ctx, 90, 220, 10);
+  bubble(ctx, 110, 190, 7);
+  bubble(ctx, 470, 120, 9);
+  bubble(ctx, 250, 80, 6);
+  for (const d of coralDiffs) d.draw(ctx, v);
+}
 
-function makeLevel(name, tag, seed, base, diffs) {
-  return {
-    name,
-    tag,
-    diffs,
-    draw(ctx, variant) {
-      const rng = createRandom(seed);
-      base(ctx, variant, rng);
-      for (const d of diffs) d.draw(ctx, variant);
+// ---------------------------------------------------------------- level 3
+const lighthouseDiffs = [
+  {
+    x: 470, y: 80, r: 34, label: "moon phase",
+    draw(ctx, v) {
+      circle(ctx, 470, 80, 30, "#f4f1de");
+      if (v === 1) circle(ctx, 482, 74, 26, "#0b1626");
     },
-  };
+  },
+  {
+    x: 190, y: 140, r: 30, label: "extra stars",
+    draw(ctx, v) {
+      if (v !== 0) return;
+      star(ctx, 182, 132, 7, "#ffffff");
+      star(ctx, 202, 150, 6, "#ffffff");
+    },
+  },
+  {
+    x: 160, y: 230, r: 34, label: "lighthouse beam",
+    draw(ctx, v) {
+      ctx.fillStyle = "rgba(255, 244, 150, 0.35)";
+      if (v === 0) poly(ctx, [[150, 214], [20, 160], [20, 260], [150, 240]], "rgba(255,244,150,0.35)");
+      else poly(ctx, [[170, 214], [320, 160], [320, 260], [170, 240]], "rgba(255,244,150,0.35)");
+    },
+  },
+  {
+    x: 160, y: 380, r: 32, label: "lighthouse window",
+    draw(ctx, v) {
+      const lit = v === 0 ? 3 : 2;
+      for (let i = 0; i < 3; i++) {
+        const wy = 352 + i * 26;
+        rect(ctx, 150, wy, 20, 18, i < lit ? "#ffd166" : "#1d3557");
+      }
+    },
+  },
+  {
+    x: 430, y: 400, r: 30, label: "little boat",
+    draw(ctx, v) {
+      if (v !== 0) return;
+      poly(ctx, [[404, 408], [456, 408], [430, 424]], "#8d0801");
+      ctx.strokeStyle = "#f4f1de";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(430, 408);
+      ctx.lineTo(430, 380);
+      ctx.stroke();
+      poly(ctx, [[430, 380], [430, 404], [452, 404]], "#f4f1de");
+    },
+  },
+  {
+    x: 380, y: 462, r: 30, label: "orange cat on the dock",
+    draw(ctx, v) {
+      if (v !== 0) return;
+      ellipse(ctx, 380, 462, 20, 12, "#f4842b");
+      circle(ctx, 396, 452, 9, "#f4842b");
+      poly(ctx, [[390, 446], [392, 436], [397, 445]], "#f4842b");
+      poly(ctx, [[400, 445], [403, 436], [405, 446]], "#f4842b");
+      ctx.strokeStyle = "#f4842b";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(362, 458);
+      ctx.quadraticCurveTo(348, 448, 352, 436);
+      ctx.stroke();
+    },
+  },
+  {
+    x: 76, y: 404, r: 30, label: "buoy lamp colour",
+    draw(ctx, v) {
+      poly(ctx, [[62, 420], [90, 420], [84, 396], [68, 396]], "#e63946");
+      circle(ctx, 76, 388, 9, v === 0 ? "#ff0000" : "#06d6a0");
+      circle(ctx, 76, 388, 4, "#ffffff");
+    },
+  },
+];
+
+function drawLighthouse(ctx, v) {
+  const rng = createRandom(303);
+  const sky = ctx.createLinearGradient(0, 0, 0, 320);
+  sky.addColorStop(0, "#0b1626");
+  sky.addColorStop(1, "#1d3557");
+  rect(ctx, 0, 0, 580, 320, sky);
+  for (let i = 0; i < 40; i++) {
+    const sx = range(rng, 10, 570);
+    const sy = range(rng, 10, 260);
+    if (Math.abs(sx - 470) < 50 && Math.abs(sy - 80) < 50) continue;
+    star(ctx, sx, sy, range(rng, 2, 5), "#ffffff");
+  }
+  const sea = ctx.createLinearGradient(0, 320, 0, 500);
+  sea.addColorStop(0, "#14213d");
+  sea.addColorStop(1, "#0b1626");
+  rect(ctx, 0, 320, 580, 180, sea);
+  ctx.fillStyle = "rgba(244, 241, 222, 0.25)";
+  poly(ctx, [[440, 320], [500, 320], [540, 500], [400, 500]], "rgba(244,241,222,0.25)");
+  ctx.strokeStyle = "rgba(255,255,255,0.3)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 5; i++) {
+    const wy = 350 + i * 30;
+    ctx.beginPath();
+    for (let x = 0; x <= 580; x += 24) {
+      const yy = wy + Math.sin((x + i * 60) / 50) * 4;
+      if (x === 0) ctx.moveTo(x, yy);
+      else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+  rect(ctx, 0, 500, 580, 60, "#2b2118");
+  // lighthouse tower
+  poly(ctx, [[128, 460], [192, 460], [184, 200], [136, 200]], "#e63946");
+  rect(ctx, 136, 240, 48, 34, "#f4f1de");
+  rect(ctx, 132, 320, 56, 34, "#f4f1de");
+  rect(ctx, 130, 400, 60, 34, "#f4f1de");
+  rect(ctx, 138, 188, 44, 16, "#1d3557");
+  circle(ctx, 160, 182, 12, "#ffd166");
+  // wooden dock
+  rect(ctx, 300, 452, 240, 14, "#6b4226");
+  rect(ctx, 300, 466, 240, 14, "#5b3a1e");
+  for (let x = 310; x < 540; x += 36) {
+    ctx.strokeStyle = "#3d2b1f";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, 452);
+    ctx.lineTo(x, 480);
+    ctx.stroke();
+  }
+  rect(ctx, 312, 480, 12, 24, "#5b3a1e");
+  rect(ctx, 516, 480, 12, 24, "#5b3a1e");
+  for (const d of lighthouseDiffs) d.draw(ctx, v);
 }
 
 export const LEVELS = [
-  makeLevel('Harbor Morning', 'Level 1 · find 7 differences', 1001, drawHarbor, HARBOR_DIFFS),
-  makeLevel('Coral Garden', 'Level 2 · find 7 differences', 2002, drawCoral, CORAL_DIFFS),
-  makeLevel('Lighthouse Night', 'Level 3 · find 7 differences', 3003, drawNight, NIGHT_DIFFS),
+  { name: "Harbor Morning", tag: "day", seed: 101, diffs: harborDiffs, draw: drawHarbor },
+  { name: "Coral Garden", tag: "underwater", seed: 202, diffs: coralDiffs, draw: drawCoral },
+  { name: "Lighthouse Night", tag: "night", seed: 303, diffs: lighthouseDiffs, draw: drawLighthouse },
 ];
+
+export function levelCount() {
+  return LEVELS.length;
+}

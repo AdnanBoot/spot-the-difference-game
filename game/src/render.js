@@ -1,248 +1,245 @@
-// Drawing only: the world's state and the current screen in, pixels out. The
-// 1280x720 playfield is scaled to fit the window and centred, the margin filled
-// with the backdrop colour. Two panels side by side, each one painted by the
-// level's scene with its own variant, so the differences sit in the same place
-// on both pictures. Flat shapes and canvas text; text that holds a number is
-// rebuilt only when the number changes, so a frame allocates nothing.
+// Twin Tides — canvas renderer: HUD, both picture panels, overlays.
+import { FIELD, FONT, HUD_HEIGHT, PALETTE, PANEL, BOTTOM_HEIGHT } from "./config.js";
+import { panelAt } from "./world.js";
 
-import { FIELD, FONT, HEARTS, LEVEL_TIME, PALETTE, PANEL } from './config.js';
-import { LEVELS } from './scene.js';
+function mmss(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  const m = Math.floor(s / 60);
+  const rest = s % 60;
+  return `${String(m).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
 
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_PAUSED = 'paused';
-export const SCREEN_OVER = 'over';
-export const SCREEN_WIN = 'win';
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
 
-const HUD_H = 72;
-const BOTTOM_H = 56;
+function drawPanelFrame(ctx, x) {
+  ctx.fillStyle = PALETTE.panelFrame;
+  ctx.fillRect(x - 4, PANEL.top - 4, PANEL.width + 8, PANEL.height + 8);
+}
 
-function cachedLabel(prefix) {
-  let value = -1;
-  let text = '';
-  return function label(next) {
-    if (next !== value) {
-      value = next;
-      text = prefix + next;
-    }
-    return text;
-  };
+function drawPanelLabel(ctx, x, label) {
+  ctx.fillStyle = "rgba(13, 33, 55, 0.85)";
+  roundRect(ctx, x + 10, PANEL.top + 10, 118, 34, 8);
+  ctx.fill();
+  ctx.font = FONT.panelLabel;
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + 69, PANEL.top + 28);
+}
+
+function drawFoundMarkers(ctx, world, panelX) {
+  const level = world.level;
+  let n = 0;
+  for (const i of world.found) {
+    n += 1;
+    const d = level.diffs[i];
+    const cx = panelX + d.x;
+    const cy = PANEL.top + d.y;
+    ctx.beginPath();
+    ctx.arc(cx, cy, d.r, 0, Math.PI * 2);
+    ctx.strokeStyle = PALETTE.green;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + d.r * 0.7, cy - d.r * 0.7, 14, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.green;
+    ctx.fill();
+    ctx.font = "bold 16px Georgia, serif";
+    ctx.fillStyle = "#06281d";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(n), cx + d.r * 0.7, cy - d.r * 0.7);
+  }
+}
+
+function drawHintRing(ctx, world, panelX) {
+  if (world.hintIndex < 0) return;
+  const d = world.level.diffs[world.hintIndex];
+  const pulse = 1 + 0.12 * Math.sin(world.elapsed * 8);
+  const cx = panelX + d.x;
+  const cy = PANEL.top + d.y;
+  ctx.beginPath();
+  ctx.arc(cx, cy, d.r * pulse, 0, Math.PI * 2);
+  ctx.strokeStyle = PALETTE.amber;
+  ctx.lineWidth = 5;
+  ctx.setLineDash([10, 8]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawWrongMark(ctx, world) {
+  const mark = world.wrongMark;
+  if (!mark) return;
+  ctx.strokeStyle = PALETTE.red;
+  ctx.lineWidth = 6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(mark.x - 14, mark.y - 14);
+  ctx.lineTo(mark.x + 14, mark.y + 14);
+  ctx.moveTo(mark.x + 14, mark.y - 14);
+  ctx.lineTo(mark.x - 14, mark.y + 14);
+  ctx.stroke();
+}
+
+function drawHud(ctx, world, best) {
+  ctx.fillStyle = PALETTE.hud;
+  ctx.fillRect(0, 0, FIELD.width, HUD_HEIGHT);
+  ctx.font = "bold 30px Georgia, serif";
+  ctx.fillStyle = PALETTE.accent;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Twin Tides", 24, 36);
+  ctx.font = FONT.hudSmall;
+  ctx.fillStyle = PALETTE.hudText;
+  ctx.fillText(`Level ${world.levelIndex + 1}: ${world.level.name}`, 250, 36);
+  // timer bar + clock
+  const barX = 560;
+  const barW = 220;
+  const frac = Math.max(0, world.timeLeft / 120);
+  ctx.fillStyle = "#1d3557";
+  roundRect(ctx, barX, 22, barW, 16, 8);
+  ctx.fill();
+  ctx.fillStyle = frac > 0.25 ? PALETTE.teal : PALETTE.red;
+  if (frac > 0) {
+    roundRect(ctx, barX, 22, barW * frac, 16, 8);
+    ctx.fill();
+  }
+  ctx.font = FONT.hud;
+  ctx.fillStyle = PALETTE.hudText;
+  ctx.fillText(mmss(world.timeLeft), barX + barW + 14, 36);
+  // hearts
+  let hearts = "";
+  for (let i = 0; i < 3; i++) hearts += i < world.hearts ? "♥ " : "♡ ";
+  ctx.fillStyle = PALETTE.coral;
+  ctx.fillText(hearts, 890, 36);
+  // score + counter
+  ctx.fillStyle = PALETTE.hudText;
+  ctx.textAlign = "right";
+  ctx.fillText(`Score ${world.score}`, 1140, 24);
+  ctx.font = FONT.hudSmall;
+  ctx.fillStyle = PALETTE.accent;
+  ctx.fillText(
+    `Found ${world.foundCount()}/${world.level.diffs.length} · ${world.remaining()} left`,
+    1140,
+    52,
+  );
+  ctx.textAlign = "left";
+  if (best > 0) {
+    ctx.font = FONT.small;
+    ctx.fillStyle = "#9db8cc";
+    ctx.fillText(`Best ${best}`, 1180, 36);
+  }
+}
+
+function drawBottomBar(ctx, world) {
+  const y = FIELD.height - BOTTOM_HEIGHT;
+  ctx.fillStyle = PALETTE.bottomBar;
+  ctx.fillRect(0, y, FIELD.width, BOTTOM_HEIGHT);
+  ctx.font = FONT.hudSmall;
+  ctx.fillStyle = PALETTE.hudText;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const hint = "Click a difference · H = hint (-50) · P = pause · Space = start / next";
+  ctx.fillText(hint, FIELD.width / 2, y + 18);
+  if (world.message) {
+    ctx.fillStyle = PALETTE.accent;
+    ctx.fillText(world.message, FIELD.width / 2, y + 40);
+  }
+}
+
+function drawOverlay(ctx, title, lines, accent) {
+  ctx.fillStyle = "rgba(6, 18, 32, 0.72)";
+  ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+  ctx.font = FONT.title;
+  ctx.fillStyle = accent || PALETTE.accent;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(title, FIELD.width / 2, 250);
+  ctx.font = FONT.body;
+  ctx.fillStyle = PALETTE.hudText;
+  lines.forEach((line, i) => {
+    ctx.fillText(line, FIELD.width / 2, 330 + i * 34);
+  });
 }
 
 export function createRenderer(canvas) {
-  const context = canvas.getContext('2d');
-  const view = { scale: 1, x: 0, y: 0 };
-  const scoreLabel = cachedLabel('Score ');
-  const foundLabel = cachedLabel('');
-  const bestLabel = cachedLabel('Best ');
-  const finalLabel = cachedLabel('Score ');
+  const ctx = canvas.getContext("2d");
 
-  function resize() {
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(window.innerWidth * ratio);
-    const height = Math.round(window.innerHeight * ratio);
-    canvas.width = width;
-    canvas.height = height;
-    view.scale = Math.min(width / FIELD.width, height / FIELD.height);
-    view.x = (width - FIELD.width * view.scale) / 2;
-    view.y = (height - FIELD.height * view.scale) / 2;
-  }
-
-  const fonts = new Map();
-  function text(value, x, y, size, color, align) {
-    if (!fonts.has(size)) fonts.set(size, `${size}px ${FONT}`);
-    context.font = fonts.get(size);
-    context.fillStyle = color;
-    context.textAlign = align;
-    context.fillText(value, x, y);
-  }
-
-  function heart(x, y, s, fill) {
-    context.fillStyle = fill;
-    context.beginPath();
-    context.moveTo(x, y + s * 0.9);
-    context.bezierCurveTo(x - s, y + s * 0.1, x - s * 0.5, y - s * 0.8, x, y - s * 0.15);
-    context.bezierCurveTo(x + s * 0.5, y - s * 0.8, x + s, y + s * 0.1, x, y + s * 0.9);
-    context.fill();
-  }
-
-  function drawHud(state, screen) {
-    context.fillStyle = PALETTE.hud;
-    context.fillRect(0, 0, FIELD.width, HUD_H);
-    context.textBaseline = 'top';
-    text('Twin Tides', 24, 14, 30, PALETTE.accent, 'left');
-    text('Spot the Difference', 24, 46, 15, PALETTE.muted, 'left');
-    const level = LEVELS[state.level];
-    text(level.name, 330, 18, 24, PALETTE.text, 'left');
-    text(level.tag, 330, 48, 14, PALETTE.muted, 'left');
-    // Timer bar.
-    const barX = 560;
-    const barW = 220;
-    context.fillStyle = PALETTE.panel;
-    context.fillRect(barX, 22, barW, 14);
-    const frac = state.timeLeft / LEVEL_TIME;
-    context.fillStyle = frac > 0.35 ? PALETTE.good : PALETTE.bad;
-    context.fillRect(barX, 22, Math.max(0, barW * frac), 14);
-    const secs = Math.ceil(state.timeLeft);
-    text(`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`, barX + barW / 2, 40, 15, PALETTE.text, 'center');
-    // Hearts.
-    for (let i = 0; i < HEARTS; i += 1) {
-      heart(830 + i * 30, 30, 11, i < state.hearts ? '#f87171' : '#3a4763');
+  function drawPanels(world) {
+    drawPanelFrame(ctx, PANEL.leftX);
+    drawPanelFrame(ctx, PANEL.rightX);
+    for (const [panelX, variant, label] of [
+      [PANEL.leftX, 0, "Picture A"],
+      [PANEL.rightX, 1, "Picture B"],
+    ]) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(panelX, PANEL.top, PANEL.width, PANEL.height);
+      ctx.clip();
+      ctx.translate(panelX, PANEL.top);
+      world.level.draw(ctx, variant);
+      ctx.restore();
+      drawFoundMarkers(ctx, world, panelX);
+      drawHintRing(ctx, world, panelX);
+      drawPanelLabel(ctx, panelX, label);
     }
-    text(scoreLabel(state.score), 960, 18, 24, PALETTE.text, 'left');
-    const left = LEVELS[state.level].diffs.length - state.found.filter(Boolean).length;
-    const found = state.found.filter(Boolean).length;
-    text(`Found ${found}/${state.found.length} · ${left} left`, 960, 48, 15, left === 0 ? PALETTE.good : PALETTE.accent, 'left');
+    drawWrongMark(ctx, world);
   }
 
-  function drawMarker(x, y, index, elapsed) {
-    context.strokeStyle = PALETTE.ring;
-    context.lineWidth = 4;
-    context.beginPath();
-    context.arc(x, y, 26, 0, Math.PI * 2);
-    context.stroke();
-    context.fillStyle = PALETTE.ring;
-    context.beginPath();
-    context.arc(x, y, 11, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = '#ffffff';
-    context.font = `bold 13px ${FONT}`;
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillText(String(index + 1), x, y + 0.5);
-    context.textBaseline = 'alphabetic';
-  }
-
-  function drawPanel(state, variant, screen, best) {
-    const px = variant === 0 ? PANEL.leftX : PANEL.rightX;
-    const level = LEVELS[state.level];
-    context.save();
-    context.beginPath();
-    context.rect(px, PANEL.top, PANEL.width, PANEL.height);
-    context.clip();
-    context.translate(px, PANEL.top);
-    level.draw(context, variant);
-    // Markers on every difference already found, on both pictures.
-    for (let i = 0; i < state.found.length; i += 1) {
-      if (state.found[i]) drawMarker(level.diffs[i].x, level.diffs[i].y, i, state.elapsed);
-    }
-    // Hint: a pulsing amber ring around one unfound difference.
-    if (state.hint >= 0 && screen === SCREEN_PLAY) {
-      const d = level.diffs[state.hint];
-      const pulse = 30 + Math.sin(state.elapsed * 6) * 4;
-      context.strokeStyle = PALETTE.accent;
-      context.lineWidth = 3;
-      context.setLineDash([8, 6]);
-      context.beginPath();
-      context.arc(d.x, d.y, pulse, 0, Math.PI * 2);
-      context.stroke();
-      context.setLineDash([]);
-    }
-    // Wrong-tap flash: a red X where the tap landed, on both pictures.
-    if (state.flash && state.elapsed < state.flash.until) {
-      const f = state.flash;
-      if (f.kind === 'bad') {
-        context.strokeStyle = PALETTE.bad;
-        context.lineWidth = 5;
-        context.lineCap = 'round';
-        context.beginPath();
-        context.moveTo(f.x - 14, f.y - 14);
-        context.lineTo(f.x + 14, f.y + 14);
-        context.moveTo(f.x + 14, f.y - 14);
-        context.lineTo(f.x - 14, f.y + 14);
-        context.stroke();
-      }
-    }
-    context.restore();
-    // Frame and picture chip.
-    context.strokeStyle = PALETTE.frame;
-    context.lineWidth = 3;
-    context.strokeRect(px, PANEL.top, PANEL.width, PANEL.height);
-    context.fillStyle = PALETTE.chip;
-    context.fillRect(px + 10, PANEL.top + 10, 108, 28);
-    context.textBaseline = 'top';
-    text(variant === 0 ? 'Picture A' : 'Picture B', px + 64, PANEL.top + 15, 16, PALETTE.text, 'center');
-  }
-
-  function drawBottom(state) {
-    context.fillStyle = PALETTE.hud;
-    context.fillRect(0, FIELD.height - BOTTOM_H, FIELD.width, BOTTOM_H);
-    context.textBaseline = 'top';
-    text('Click a difference on either picture · H = hint (−50) · P = pause · Space = start', 24, FIELD.height - 38, 16, PALETTE.muted, 'left');
-    for (let i = 0; i < LEVELS.length; i += 1) {
-      context.fillStyle = i < state.level ? PALETTE.good : i === state.level ? PALETTE.accent : PALETTE.panel;
-      context.beginPath();
-      context.arc(FIELD.width - 120 + i * 28, FIELD.height - 28, 8, 0, Math.PI * 2);
-      context.fill();
-    }
-    text(`Level ${state.level + 1}/3`, FIELD.width - 200, FIELD.height - 38, 16, PALETTE.muted, 'right');
-  }
-
-  function drawOverlay(title, lines, prompt, accent) {
-    const width = 640;
-    const height = 150 + lines.length * 36;
-    const x = (FIELD.width - width) / 2;
-    const y = (FIELD.height - height) / 2;
-    context.fillStyle = 'rgba(10,14,24,0.72)';
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
-    context.fillStyle = PALETTE.panel;
-    context.fillRect(x, y, width, height);
-    context.strokeStyle = PALETTE.frame;
-    context.lineWidth = 2;
-    context.strokeRect(x, y, width, height);
-    context.textBaseline = 'alphabetic';
-    text(title, FIELD.width / 2, y + 72, 44, accent || PALETTE.text, 'center');
-    for (let i = 0; i < lines.length; i += 1) {
-      text(lines[i], FIELD.width / 2, y + 122 + i * 36, 21, PALETTE.muted, 'center');
-    }
-    text(prompt, FIELD.width / 2, y + height - 36, 22, PALETTE.accent, 'center');
-  }
-
-  /** Paint one frame: HUD, both pictures, bottom bar, then a panel for the screen. */
-  function draw(state, screen, best) {
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = PALETTE.backdrop;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
-    drawHud(state, screen);
-    drawPanel(state, 0, screen, best);
-    drawPanel(state, 1, screen, best);
-    drawBottom(state);
-    if (screen === SCREEN_TITLE) {
-      drawOverlay('Twin Tides', ['Two pictures, seven differences. Find them all', 'before the timer runs out — three wrong taps', 'cost you the level. Best score: ' + best], 'Press Space or click to play');
-    } else if (screen === SCREEN_PAUSED) {
-      drawOverlay('Paused', ['The tide will wait for you.'], 'Press P to resume');
-    } else if (screen === SCREEN_OVER) {
-      drawOverlay('Out of time — or hearts', [finalLabel(state.score), bestLabel(best)], 'Press Space to try again');
-    } else if (screen === SCREEN_WIN) {
-      drawOverlay('You found them all!', [finalLabel(state.score), bestLabel(best), 'Three shores, twenty-one differences.'], 'Press Space to play again');
-    } else if (state.levelClear && screen === SCREEN_PLAY) {
-      const bonus = Math.round(state.timeLeft) * 2;
-      const last = state.level + 1 >= LEVELS.length;
-      drawOverlay(last ? 'Last shore cleared!' : 'Level clear!', [`Time bonus +${bonus}`, `Score ${state.score}`], last ? 'Press Space for the final tally' : 'Press Space for the next shore');
+  function draw(world, best) {
+    ctx.clearRect(0, 0, FIELD.width, FIELD.height);
+    ctx.fillStyle = "#0b1626";
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    drawHud(ctx, world, best);
+    drawPanels(world);
+    drawBottomBar(ctx, world);
+    if (world.screen === "title") {
+      drawOverlay(ctx, "Twin Tides", [
+        "Spot the 7 differences between Picture A and Picture B.",
+        "Three tide-soaked scenes. 120 seconds a level. 3 hearts a level.",
+        "Click a difference to ring it · H for a hint · P to pause",
+        "Press Space or click to start",
+        best > 0 ? `Best score: ${best}` : "No best score yet — set one!",
+      ]);
+    } else if (world.screen === "paused") {
+      drawOverlay(ctx, "Paused", ["Take a breath. The tide waits.", "Press P or Space to keep playing"]);
+    } else if (world.screen === "clear") {
+      drawOverlay(ctx, "Level Clear!", [
+        `All 7 differences found in ${world.level.name}.`,
+        `Score: ${world.score}`,
+        "Press Space for the next level",
+      ], PALETTE.green);
+    } else if (world.screen === "over") {
+      drawOverlay(ctx, "Game Over", [
+        world.message,
+        `Level ${world.levelIndex + 1} · Score: ${world.score}`,
+        best > 0 ? `Best score: ${best}` : "",
+        "Press Space to try again",
+      ], PALETTE.coral);
+    } else if (world.screen === "win") {
+      drawOverlay(ctx, "You Found Them All!", [
+        "Every difference across all three tides — well spotted!",
+        `Final score: ${world.score}`,
+        best > 0 ? `Best score: ${best}` : "",
+        "Press Space to play again",
+      ], PALETTE.green);
     }
   }
 
-  /** CSS-pixel tap → field coordinates, using the canvas's own box. */
   function toField(clientX, clientY, cssW, cssH) {
-    const scaleX = FIELD.width / cssW;
-    const scaleY = FIELD.height / cssH;
-    return { x: clientX * scaleX, y: clientY * scaleY };
+    return {
+      x: (clientX * FIELD.width) / cssW,
+      y: (clientY * FIELD.height) / cssH,
+    };
   }
 
-  /** Field coordinates → which picture (if any) and panel-local coordinates. */
-  function panelAt(fx, fy) {
-    if (fy < PANEL.top || fy > PANEL.top + PANEL.height) return null;
-    if (fx >= PANEL.leftX && fx <= PANEL.leftX + PANEL.width) {
-      return { panel: 0, x: fx - PANEL.leftX, y: fy - PANEL.top };
-    }
-    if (fx >= PANEL.rightX && fx <= PANEL.rightX + PANEL.width) {
-      return { panel: 1, x: fx - PANEL.rightX, y: fy - PANEL.top };
-    }
-    return null;
-  }
-
-  resize();
-  window.addEventListener('resize', resize);
   return { draw, toField, panelAt };
 }

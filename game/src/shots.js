@@ -1,30 +1,34 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one stages a real state
-// of the game — no mock frame, the same world the player plays — so the shot is
-// what a short game really looks like, and the same seed always gives the same
-// frame. play shows three differences already ringed, four still unfound, and
-// the counter reading "4 left"; end shows the win panel with all three shores done.
-
-import { SCREEN_PLAY, SCREEN_TITLE, SCREEN_WIN } from './render.js';
+// Twin Tides — staged screenshot scenes for ?shot=start|play|end.
+import { HEARTS } from "./config.js";
 
 export function stageShot(name, world) {
-  world.reset();
-  const state = world.state;
-  if (name === 'play') {
-    for (const i of [0, 2, 5]) state.found[i] = true;
-    state.score = 300;
-    state.mistakes = 1;
-    state.hearts = 2;
-    state.timeLeft = 75;
-    state.elapsed = 45;
-    return { screen: SCREEN_PLAY, best: 1250 };
+  if (name === "start") {
+    world.reset();
+    world.startLevel(0);
+    world.screen = "title";
+    return true;
   }
-  if (name === 'end') {
+  if (name === "play") {
+    world.reset();
+    world.startLevel(0);
+    world.screen = "play";
+    world.found = new Set([0, 2, 5]);
+    world.score = 300;
+    world.mistakes = 1;
+    world.hearts = HEARTS - 1;
+    world.timeLeft = 75;
+    world.message = "Found: boat flag colour! +100";
+    return true;
+  }
+  if (name === "end") {
+    world.reset();
     world.startLevel(2);
-    state.found.fill(true);
-    state.score = 2450;
-    state.won = true;
-    state.done = true;
-    return { screen: SCREEN_WIN, best: 2450 };
+    world.screen = "win";
+    world.found = new Set([0, 1, 2, 3, 4, 5, 6]);
+    world.score = 2450;
+    world.timeLeft = 0;
+    world.message = "You found them all! Time bonus +0";
+    return true;
   }
-  return { screen: SCREEN_TITLE, best: 1250 };
+  return false;
 }

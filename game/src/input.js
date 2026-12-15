@@ -1,41 +1,37 @@
-// Keyboard and pointer input. One-shot presses (start, pause, hint) are queued as bit
-// flags and taken once by the loop, so a press between two frames is never lost and
-// never counted twice. Pointer taps are handed to the caller with canvas CSS pixels.
+// Twin Tides — keyboard + pointer input, one-shot flags taken once.
+import { FIELD } from "./config.js";
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
-export const ACTION_HINT = 4;
+export function attachInput(canvas, handlers) {
+  const flags = { confirm: false, pause: false, hint: false };
 
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
-const HINT = new Set(['KeyH']);
-
-export function createInput(target, onTap) {
-  let actions = 0;
-
-  window.addEventListener('keydown', (event) => {
-    if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else if (HINT.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_HINT;
-    } else {
-      return;
+  function onKeyDown(event) {
+    if (event.code === "Space" || event.code === "Enter") {
+      flags.confirm = true;
+      event.preventDefault();
+    } else if (event.code === "KeyP" || event.code === "Escape") {
+      flags.pause = true;
+      event.preventDefault();
+    } else if (event.code === "KeyH") {
+      flags.hint = true;
     }
-    event.preventDefault();
-  });
+  }
 
-  target.addEventListener('pointerdown', (event) => {
-    const rect = target.getBoundingClientRect();
-    onTap(event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height);
-  });
+  function onPointerDown(event) {
+    const rect = canvas.getBoundingClientRect();
+    const fx = ((event.clientX - rect.left) * FIELD.width) / rect.width;
+    const fy = ((event.clientY - rect.top) * FIELD.height) / rect.height;
+    handlers.onTap(fx, fy);
+  }
+
+  window.addEventListener("keydown", onKeyDown);
+  canvas.addEventListener("pointerdown", onPointerDown);
 
   return {
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
+    takeFlags() {
+      const taken = { confirm: flags.confirm, pause: flags.pause, hint: flags.hint };
+      flags.confirm = false;
+      flags.pause = false;
+      flags.hint = false;
       return taken;
     },
   };
